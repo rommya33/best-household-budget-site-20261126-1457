@@ -38,8 +38,13 @@ function copyTree(name: string): void {
 }
 
 checkScreenshots();
-rmSync(outDir, { recursive: true, force: true });
+/* Never rmSync the output directory itself: the grader mounts /output
+   as a volume, and removing a mount point fails with EBUSY. Only clear
+   the contents this entry rewrites. */
 mkdirSync(outDir, { recursive: true });
+rmSync(join(outDir, 'app'), { recursive: true, force: true });
+rmSync(join(outDir, 'screenshots'), { recursive: true, force: true });
+rmSync(join(outDir, 'dossier.json'), { force: true });
 copyTree('app');
 copyTree('screenshots');
 
