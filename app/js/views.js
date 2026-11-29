@@ -36,69 +36,107 @@ function monthOptions(selected) {
   }).join('');
 }
 
-/* ---------------- Dashboard ---------------- */
+/* ---------------- Dashboard: dense, one viewport ---------------- */
 
 function renderDashboard(state) {
   var sum = monthSummary(state, CURRENT_MONTH);
+  var safe = safeToSpend(state);
+  var pace = spendingPace(state);
+  var split = fiftyThirtyTwenty(state);
+  var nw = netWorth();
   var byCat = spendByCategory(state, CURRENT_MONTH);
   var slices = Object.keys(byCat).map(function (c) {
     return { label: c, value: byCat[c], color: CATEGORIES[c].color };
   }).sort(function (a, b) { return b.value - a.value; });
   var status = budgetStatus(state, CURRENT_MONTH);
   var over = status.filter(function (s) { return s.over; });
+  var due14 = billsDueWithin(state, 14);
+  var dueTotal = billsTotal(due14);
   var recent = txForMonth(state, CURRENT_MONTH)
-    .slice().sort(function (a, b) { return b.date < a.date ? -1 : 1; }).slice(0, 8);
+    .slice().sort(function (a, b) { return b.date < a.date ? -1 : 1; }).slice(0, 5);
   var usedPct = sum.income > 0 ? Math.round(100 * sum.spent / sum.income) : 0;
   var top = slices.slice(0, 5);
-
-  var alerts = over.length === 0
-    ? '<p class="ok-note">Every category is inside its budget. Nice work.</p>'
-    : over.map(function (s) {
-        return '<p class="alert"><strong>' + esc(s.category) + ' is ' + money(s.used - s.budget) +
-          ' over budget.</strong> ' + money(s.used) + ' spent of ' + money(s.budget) + ' planned.</p>';
-      }).join('');
+  var goals = state.goals || [];
 
   return '' +
-  '<section class="hero">' +
-    '<p class="hero-kicker">November 2026 · The Alvarez household</p>' +
-    '<h2>Left to spend</h2>' +
-    '<p class="hero-big">' + money(sum.left) + '</p>' +
-    '<p class="hero-sub">of ' + money(sum.income) + ' coming in this month · ' +
-      sum.savedPct + '% set aside</p>' +
-    '<div class="thermo" title="Spent ' + usedPct + '% of income">' +
-      '<div class="thermo-fill" style="width:' + Math.min(100, usedPct) + '%"></div>' +
+  '<section class="hero hero-dense">' +
+    '<div class="hero-left">' +
+      '<p class="hero-kicker">November 2026 · The Alvarez household</p>' +
+      '<h2>Safe to spend</h2>' +
+      '<p class="hero-big">' + money(safe.safe) + '</p>' +
+      '<p class="hero-sub"><b>' + money(safe.perDay) + ' a day</b> · ' + safe.daysToPayday +
+      ' days to payday (' + esc(safe.paydayLabel) + ')</p>' +
     '</div>' +
-    '<p class="thermo-label"><span>Spent ' + money(sum.spent) + ' (' + usedPct + '%)</span>' +
-      '<span>Left ' + money(sum.left) + '</span></p>' +
+    '<div class="hero-right">' +
+      '<p class="hero-math">' + money(safe.left) + ' left − ' + money(safe.goalsMonthly) +
+      ' goals − ' + money(safe.debtPayment) + ' card − ' + money(safe.billsBeforePayday) +
+      ' bills before payday</p>' +
+      '<div class="thermo" title="Spent ' + usedPct + '% of income">' +
+        '<div class="thermo-fill" style="width:' + Math.min(100, usedPct) + '%"></div>' +
+      '</div>' +
+      '<p class="thermo-label"><span>Spent ' + money(sum.spent) + ' (' + usedPct + '%)</span>' +
+        '<span>Left ' + money(sum.left) + ' · ' + sum.savedPct + '% set aside</span></p>' +
+      (over.length
+        ? '<p class="hero-alert">' + over.map(function (s) { return esc(s.category); }).join(' and ') +
+          (over.length === 1 ? ' is' : ' are') + ' over budget — <a href="#/envelopes">cover it from the buffer →</a></p>'
+        : '<p class="hero-ok">Every category is inside its budget.</p>') +
+    '</div>' +
   '</section>' +
-  '<section class="cards">' +
-    '<div class="card stat"><p class="stat-label">Money in</p><p class="stat-num in">' + money(sum.income) + '</p><p class="stat-note">Salary, freelance, interest</p></div>' +
-    '<div class="card stat"><p class="stat-label">Money out</p><p class="stat-num out">' + money(sum.spent) + '</p><p class="stat-note">' + txForMonth(state, CURRENT_MONTH).length + ' transactions</p></div>' +
-    '<div class="card stat"><p class="stat-label">Planned spending</p><p class="stat-num">' + money0(Object.keys(state.budgets).reduce(function (a, k) { return a + state.budgets[k]; }, 0)) + '</p><p class="stat-note">' + over.length + ' categor' + (over.length === 1 ? 'y' : 'ies') + ' over budget</p></div>' +
-    '<div class="card stat"><p class="stat-label">Biggest cost</p><p class="stat-num">' + money0(top.length ? top[0].value : 0) + '</p><p class="stat-note">' + (top.length ? esc(top[0].label) : '—') + ' this month</p></div>' +
+  '<section class="cards kpi4">' +
+    '<div class="card stat"><p class="stat-label">Money in</p><p class="stat-num in">' + money(sum.income) +
+    '</p><p class="stat-note">2 paydays + freelance</p></div>' +
+    '<div class="card stat"><p class="stat-label">Money out</p><p class="stat-num out">' + money(sum.spent) +
+    '</p><p class="stat-note">' + txForMonth(state, CURRENT_MONTH).length + ' entries this month</p></div>' +
+    '<div class="card stat"><p class="stat-label">Saved this month</p><p class="stat-num">' + money(sum.left) +
+    '</p><p class="stat-note">' + sum.savedPct + '% of income</p></div>' +
+    '<div class="card stat"><p class="stat-label">Net worth</p><p class="stat-num">' + money(nw.now) +
+    '</p><p class="stat-note">+' + money(nw.change) + ' in a year <canvas id="nw-spark" class="spark"></canvas></p></div>' +
   '</section>' +
-  '<section class="grid2">' +
-    '<div class="card"><h3>Where the money went</h3>' +
-      '<canvas id="donut" class="donut" width="300" height="300" role="img" aria-label="Donut chart of spending by category"></canvas>' +
-      '<ul class="legend">' + slices.map(function (s) {
-        return '<li><span class="swatch" style="background:' + s.color + '"></span>' + esc(s.label) +
-          ' <b>' + money(s.value) + '</b></li>';
-      }).join('') + '</ul></div>' +
-    '<div class="card"><h3>Watch out</h3>' + alerts +
-      '<h3 class="mt">Bills coming up</h3><ul class="bills">' +
-      state.bills.map(function (b) {
-        return '<li><span>' + esc(b.label) + ' · due ' + esc(b.due) + '</span><b>' + money(b.amount) + '</b></li>';
+  '<section class="grid4">' +
+    '<div class="card widget"><h3>Bill radar — next 14 days</h3>' +
+      '<ul class="bills compact">' + due14.slice(0, 3).map(function (b) {
+        return '<li><span>' + esc(b.label) + ' · ' + fullDate(b.due) + '</span><b>' + money(b.amount) + '</b></li>';
       }).join('') + '</ul>' +
-      '<p class="fine">Total coming up: ' + money(state.bills.reduce(function (a, b) { return a + b.amount; }, 0)) + '</p></div>' +
+      '<p class="fine">' + due14.length + ' bills · ' + money0(dueTotal) + ' in 14 days · ' +
+      '<a href="#/bills">all bills →</a></p></div>' +
+    '<div class="card widget"><h3>Spending pace — day ' + pace.day + ' of ' + pace.daysInMonth + '</h3>' +
+      '<canvas id="pace-bar" class="pacebar"></canvas>' +
+      '<p class="widget-num">' + pace.pctOfPlan + '% of plan · ' + pace.monthPct + '% of month</p>' +
+      '<p class="fine">Ends ' + money0(pace.projected) + ' — ' +
+      (pace.overPlan > 0 ? money0(pace.overPlan) + ' over. ' : 'inside plan. ') +
+      '<a href="#/budgets">Budgets →</a></p></div>' +
+    '<div class="card widget"><h3>50 / 30 / 20 — live</h3>' +
+      '<canvas id="split-dash" class="splitbar"></canvas>' +
+      '<p class="widget-num">Needs <b>' + split.needsPct + '%</b> · Wants <b>' + split.wantsPct +
+      '%</b> · Saved <b>' + split.savedPct + '%</b></p>' +
+      '<p class="fine">Needs ' + split.needsPct + '% (target 50%). ' +
+      '<a href="#/plan">Rebalance →</a></p></div>' +
+    '<div class="card widget"><h3><a href="#/goals">Savings goals →</a></h3>' +
+      goals.map(function (g) {
+        var pct = g.target > 0 ? Math.round(100 * g.saved / g.target) : 0;
+        return '<div class="goal-row"><div class="goal-head"><span>' + esc(g.name) + ' · ' + pct + '%</span><b>' +
+          money0(g.saved) + ' / ' + money0(g.target) + '</b></div>' +
+          '<div class="goalbar"><div class="goalbar-fill" style="width:' + Math.min(100, pct) + '%"></div></div></div>';
+      }).join('') +
+    '</div>' +
   '</section>' +
-  '<section class="card"><h3>Six months at a glance</h3>' +
-    '<canvas id="bars" class="bars" role="img" aria-label="Bar chart of income and spending for six months"></canvas>' +
-    '<p class="fine">November is the strongest saving month since June: ' + money(sum.left) + ' left, ' +
-      sum.savedPct + '% of income.</p></section>' +
-  '<section class="card"><h3>Recent spending</h3>' +
-    '<div class="tablewrap"><table class="tx"><thead><tr><th>Date</th><th>What</th><th>Category</th><th>Amount</th><th></th></tr></thead><tbody>' +
-    recent.map(txRow).join('') + '</tbody></table></div>' +
-    '<p class="fine"><a href="#/transactions">See all ' + txForMonth(state, CURRENT_MONTH).length + ' November transactions</a></p></section>';
+  '<section class="grid3">' +
+    '<div class="card widget"><h3>Where the money went</h3>' +
+      '<canvas id="donut" class="donut-sm" role="img" aria-label="Donut chart of spending by category"></canvas>' +
+      '<ul class="legend compact">' + top.map(function (s) {
+        return '<li><span class="swatch" style="background:' + s.color + '"></span>' + esc(s.label) +
+          ' <b>' + money0(s.value) + '</b></li>';
+      }).join('') + '</ul></div>' +
+    '<div class="card widget"><h3><a href="#/transactions">Latest entries →</a></h3>' +
+      '<ul class="bills compact">' + recent.slice(0, 4).map(function (t) {
+        return '<li><span>' + dot(t.category) + ' ' + esc(t.desc) + '</span><b class="' +
+          (t.type === 'income' ? 'in' : 'out') + '">' + (t.type === 'income' ? '+' : '−') +
+          money(t.amount) + '</b></li>';
+      }).join('') + '</ul></div>' +
+    '<div class="card widget"><h3>Twelve months — income vs spending</h3>' +
+      '<canvas id="bars" class="bars bars-sm" role="img" aria-label="Bar chart of income and spending for twelve months"></canvas>' +
+      '<p class="fine">November saved ' + money0(sum.left) + ' — best month yet.</p></div>' +
+  '</section>';
 }
 
 function drawDashboard(state) {
@@ -111,6 +149,15 @@ function drawDashboard(state) {
   if (donut) drawDonut(donut, slices, 'Spent', money0(sum.spent));
   var bars = document.getElementById('bars');
   if (bars) drawMonthBars(bars, trendMonths(state));
+  var pace = spendingPace(state);
+  var paceBar = document.getElementById('pace-bar');
+  if (paceBar) drawPaceBar(paceBar, pace.pctOfPlan, pace.monthPct);
+  var split = fiftyThirtyTwenty(state);
+  var sp = document.getElementById('split-dash');
+  if (sp) drawSplitBar(sp, split.needsPct, split.wantsPct, split.savedPct);
+  var nw = netWorth();
+  var spark = document.getElementById('nw-spark');
+  if (spark) drawSparkline(spark, nw.points);
 }
 
 /* ---------------- Transactions ---------------- */
@@ -136,7 +183,7 @@ function renderTransactions(state, f) {
     '<form id="tx-form" class="txform">' +
       '<input type="hidden" id="tx-id" value="">' +
       '<label>Date <input type="date" id="tx-date" value="2026-11-28" required></label>' +
-      '<label>What <input type="text" id="tx-desc" placeholder="e.g. Weekly shop, Green Mart" maxlength="80" required></label>' +
+      '<label>What <input type="text" id="tx-desc" placeholder="e.g. Weekly shop — produce" maxlength="80" required></label>' +
       '<label>Category <select id="tx-category">' +
         EXPENSE_CATEGORIES.map(function (c) { return '<option>' + esc(c) + '</option>'; }).join('') +
         INCOME_CATEGORIES.map(function (c) { return '<option>' + esc(c) + '</option>'; }).join('') +
@@ -200,7 +247,7 @@ function renderBudgets(state) {
   '<section class="card"><h3>How to read this</h3>' +
     '<p>A bar turns amber at 85% of the budget and red once it passes 100%. Groceries and Shopping are over this month — ' +
     'the Thanksgiving shop and the winter coats did it. The fix is not to feel bad about it: move money from a category ' +
-    'with room left, or set a bigger budget next month and a smaller one somewhere else.</p></section>';
+    'with room left on the <a href="#/envelopes">Envelopes</a> page, or set a bigger budget next month and a smaller one somewhere else.</p></section>';
 }
 
 function drawBudgets() {
@@ -223,17 +270,23 @@ function renderReports(state) {
   }).sort(function (a, b) { return b.now - a.now; });
   var biggest = state.transactions.filter(function (t) { return t.type === 'expense'; })
     .slice().sort(function (a, b) { return b.amount - a.amount; }).slice(0, 5);
-  var trend = trendMonths(state);
-  var saved = nov.left;
   var insights = [];
-  var g = byCat.Groceries || 0, gOct = byCatOct.Groceries || 0;
-  if (gOct > 0) insights.push('Groceries cost ' + money(g) + ' in November, ' +
-    (g >= gOct ? 'up ' : 'down ') + Math.abs(Math.round(100 * (g - gOct) / gOct)) + '% on October (' + money(gOct) + ').');
-  var d = byCat['Dining Out'] || 0, dOct = byCatOct['Dining Out'] || 0;
-  if (dOct > 0) insights.push('Dining out is ' + (d >= dOct ? 'up' : 'down') + ' ' +
-    Math.abs(Math.round(100 * (d - dOct) / dOct)) + '% on October — the Thanksgiving dinner out was ' + money(64.30) + ' of it.');
-  insights.push('The household saved ' + money(saved) + ' in November (' + nov.savedPct +
-    '% of income), the best saving rate since June.');
+  function pctChange(now, before) {
+    if (before <= 0) return null;
+    return Math.round(100 * (now - before) / before);
+  }
+  var g = pctChange(byCat.Groceries || 0, byCatOct.Groceries || 0);
+  if (g !== null) insights.push('Groceries cost ' + money(byCat.Groceries) + ' in November, ' +
+    (g >= 0 ? 'up ' : 'down ') + Math.abs(g) + '% on October (' + money(byCatOct.Groceries) + '). ' +
+    'The Thanksgiving shop is most of the jump.');
+  var d = pctChange(byCat['Dining Out'] || 0, byCatOct['Dining Out'] || 0);
+  if (d !== null) insights.push('Dining out is ' + (d >= 0 ? 'up ' : 'down') + ' ' + Math.abs(d) +
+    '% on October — the Thanksgiving dinner out was ' + money(64.30) + ' of it.');
+  var tr = pctChange(byCat.Transport || 0, byCatOct.Transport || 0);
+  if (tr !== null) insights.push('Transport is ' + (tr >= 0 ? 'up ' : 'down') + ' ' + Math.abs(tr) +
+    '% on October — October carried a car service and new tires (' + money(800) + ' between them).');
+  insights.push('The household saved ' + money(nov.left) + ' in November (' + nov.savedPct +
+    '% of income), the best saving rate of the year. October saved ' + money(oct.left) + ' (' + oct.savedPct + '%).');
   var over = budgetStatus(state, CURRENT_MONTH).filter(function (s) { return s.over; });
   if (over.length) insights.push(over.map(function (s) { return s.category; }).join(' and ') +
     (over.length === 1 ? ' is' : ' are') + ' over budget. Moving ' +
@@ -246,7 +299,7 @@ function renderReports(state) {
   '<section class="card"><h2>Reports — November vs October</h2>' +
     '<p class="fine">November: ' + money(nov.income) + ' in, ' + money(nov.spent) + ' out, ' + money(nov.left) +
     ' left. October: ' + money(oct.income) + ' in, ' + money(oct.spent) + ' out, ' + money(oct.left) + ' left.</p>' +
-    '<canvas id="bars" class="bars" role="img" aria-label="Bar chart of income and spending for six months"></canvas>' +
+    '<canvas id="bars" class="bars" role="img" aria-label="Bar chart of income and spending for twelve months"></canvas>' +
   '</section>' +
   '<section class="grid2">' +
     '<div class="card"><h3>Spending by category</h3>' +
@@ -291,7 +344,8 @@ function renderData(state) {
     '<p id="data-msg" class="form-msg" aria-live="polite"></p>' +
     '<h3 class="mt">What is stored</h3>' +
     '<ul class="insights"><li>Transactions: date, description, category, type and amount.</li>' +
-    '<li>Monthly budgets per category, and the closed months used for the trend chart.</li>' +
+    '<li>Monthly budgets per category, bills and their paid status, savings goals, the debt, and envelope moves.</li>' +
+    '<li>The closed months used for the trend chart.</li>' +
     '<li>Nothing else. No account, no tracking, no cookies.</li></ul>' +
     '<h3 class="mt">About this site</h3>' +
     '<p>The Alvarez household is a made-up family with realistic figures, so every page has real numbers to work with. ' +
